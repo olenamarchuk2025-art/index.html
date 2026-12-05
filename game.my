@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🎅 Ловец Подарков Санты</title>
+<style>
+* { box-sizing: border-box; user-select: none; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+body {
+margin: 0;
+min-height: 100vh;
+background: radial-gradient(circle at top, #1e3a8a 0%, #0f172a 70%, #020617 100%);
+color: #f8fafc;
+display: flex;
+flex-direction: column;
+align-items: center;
+justify-content: center;
+padding: 15px;
+overflow: hidden;
+}
+
+h1 {
+margin: 0 0 10px;
+font-size: 28px;
+color: #facc15;
+text-shadow: 0 0 15px rgba(250, 204, 21, 0.5);
+text-align: center;
+}
+
+.hud {
+display: flex;
+gap: 16px;
+margin-bottom: 12px;
+background: rgba(30, 41, 59, 0.85);
+padding: 10px 22px;
+border-radius: 16px;
+border: 2px solid #38bdf8;
+font-size: 18px;
+font-weight: bold;
+box-shadow: 0 4px 15px rgba(0, 0, 0, 0.4);
+}
+.hud span { color: #4ade80; }
+.hud .time { color: #f43f5e; }
+
+.game-wrapper {
+position: relative;
+width: 100%;
+max-width: 480px;
+height: 540px;
+border-radius: 22px;
+overflow: hidden;
+border: 3px solid #facc15;
+box-shadow: 0 0 30px rgba(56, 189, 248, 0.35);
+background: linear-gradient(180deg, #0c1938 0%, #1d4ed8 85%, #e2e8f0 86%, #ffffff 100%);
+}
+
+canvas {
+display: block;
+width: 100%;
+height: 100%;
+cursor: none;
+}
+
+.overlay {
+position: absolute;
+inset: 0;
+background: rgba(15, 23, 42, 0.86);
+backdrop-filter: blur(5px);
+display: flex;
+flex-direction: column;
+align-items: center;
+justify-content: center;
+text-align: center;
+padding: 25px;
+z-index: 10;
+}
+.overlay h2 { font-size: 30px; color: #fde047; margin: 0 0 12px; }
+.overlay p { font-size: 16px; color: #cbd5e1; margin: 0 0 20px; line-height: 1.5; }
+
+.rules {
+display: flex;
+gap: 14px;
+margin-bottom: 24px;
+background: rgba(30, 41, 59, 0.9);
+padding: 12px 18px;
+border-radius: 14px;
+font-size: 15px;
+}
+
+.play-btn {
+background: linear-gradient(90deg, #ef4444, #f97316);
+color: #ffffff;
+border: none;
+padding: 14px 34px;
+border-radius: 14px;
+font-size: 20px;
+font-weight: bold;
+cursor: pointer;
+box-shadow: 0 6px 20px rgba(239, 68, 68, 0.5);
+transition: transform 0.15s;
+}
+.play-btn:hover { transform: scale(1.06); }
+
+.hint {
+margin-top: 10px;
+font-size: 14px;
+color: #94a3b8;
+text-align: center;
+}
+</style>
+</head>
+<body>
+
+<h1>🎅 Ловец Подарков Санты</h1>
+
+<div class="hud">
+<div>Очки: <span id="score">0</span></div>
+<div>Рекорд: <span id="best">0</span></div>
+<div>Время: <span class="time" id="timer">30</span>с</div>
+</div>
+
+<div class="game-wrapper" id="wrapper">
+<canvas id="gameCanvas" width="480" height="540"></canvas>
+
+<div class="overlay" id="startScreen">
+<h2>🎄 Готов поймать все подарки?</h2>
+<p>Двигай сани Санты влево и вправо, чтобы собрать подарки до Нового года!</p>
+<div class="rules">
+<div>🎁 <b>+10</b></div>
+<div>⭐ <b>+25</b></div>
+<div>🪨 <b>-15</b></div>
+</div>
+<button class="play-btn" onclick="startGame()">🚀 Играть!</button>
+</div>
+
+<div class="overlay" id="endScreen" style="display: none;">
+<h2>✨ Время вышло! ✨</h2>
+<p id="finalText">Ты набрал 0 очков!</p>
+<button class="play-btn" onclick="startGame()">🔄 Сыграть ещё раз</button>
+</div>
+</div>
+
+<div class="hint">Управление: двигай мышкой, пальцем по экрану или стрелками ⬅️ ➡️</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const bestEl = document.getElementById('best');
+const timerEl = document.getElementById('timer');
+const startScreen = document.getElementById('startScreen');
+const endScreen = document.getElementById('endScreen');
+const finalText = document.getElementById('finalText');
+
+let score = 0;
+let bestScore = localStorage.getItem('santaBest') || 0;
+bestEl.innerText = bestScore;
+let timeLeft = 30;
+let gameRunning = false;
+let items = [];
+let popups = [];
+let snowflakes = [];
+let spawnTimer = 0;
+let countdownInterval = null;
+let animFrame = null;
+
+// Сани игрока
+const player = {
+x: 200,
+y: 445,
+width: 84,
+height: 45,
+speed: 8
+};
+
+// Снежинки на фоне
+for (let i = 0; i < 40; i++) {
+snowflakes.push({
+x: Math.random() * canvas.width,
+y: Math.random() * canvas.height,
+r: Math.random() * 2.5 + 1,
+s: Math.random() * 1.2 + 0.5
+});
+}
+
+// Звуковой синтезатор
+let audioCtx = null;
+function playTone(freq, type, duration) {
+if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+const osc = audioCtx.createOscillator();
+const gain = audioCtx.createGain();
+osc.type = type;
+osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+osc.connect(gain);
+gain.connect(audioCtx.destination);
+osc.start();
+osc.stop(audioCtx.currentTime + duration);
+}
+
+// Управление мышью и касанием
+function movePlayer(clientX) {
+const rect = canvas.getBoundingClientRect();
+const scaleX = canvas.width / rect.width;
+const posX = (clientX - rect.left) * scaleX;
+player.x = Math.max(0, Math.min(canvas.width - player.width, posX - player.width / 2));
+}
+
+canvas.addEventListener('mousemove', e => movePlayer(e.clientX));
+canvas.addEventListener('touchmove', e => {
+e.preventDefault();
+movePlayer(e.touches[0].clientX);
+}, { passive: false });
+
+// Управление клавиатурой
+const keys = {};
+window.addEventListener('keydown', e => keys[e.key] = true);
+window.addEventListener('keyup', e =>
